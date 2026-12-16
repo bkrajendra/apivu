@@ -68,7 +68,8 @@ describe('parsePostman', () => {
     expect(raw!.headers).toEqual([]);
     expect(json!.headers).toEqual([{ name: 'Content-Type', value: 'application/json' }]);
     expect(keep!.headers).toEqual([{ name: 'content-type', value: 'text/x' }]);
-    expect(form!.body).toBe('a=1%202&c=3');
+    expect(form!.bodyMode).toBe('urlencoded');
+    expect(form!.formFields).toMatchObject([{ name: 'a', value: '1 2' }, { name: 'c', value: '3' }]);
     expect(form!.headers).toEqual([{ name: 'Content-Type', value: 'application/x-www-form-urlencoded' }]);
   });
 
@@ -91,13 +92,14 @@ describe('parsePostman', () => {
   it('skips unsupported content but keeps the request', () => {
     const { collection, skipped } = parsePostman(col([
       { name: 'Users', item: [
-        req('Upload', { method: 'POST', url: 'https://a.com', body: { mode: 'formdata', formdata: [] } }),
+        req('Upload', { method: 'POST', url: 'https://a.com', body: { mode: 'formdata', formdata: [{ key: 'file', type: 'file', src: '/tmp/upload.png' }] } }),
         req('Oauth', { method: 'GET', url: 'https://a.com', auth: { type: 'oauth2' } }),
       ] },
     ]));
     expect(collection.requests).toHaveLength(2);
     expect(collection.requests.every((r) => r.body === '' && r.auth.type === 'none')).toBe(true);
-    expect(skipped).toEqual(['Users / Upload: form-data body', 'Users / Oauth: oauth2 auth']);
+    expect(collection.requests[0]).toMatchObject({ bodyMode: 'form-data', formFields: [{ name: 'file', type: 'file', fileName: 'upload.png' }] });
+    expect(skipped).toEqual(['Users / Upload: select imported file fields again before sending', 'Users / Oauth: oauth2 auth']);
   });
 
   it('gives each request a unique id and handles empty collections', () => {

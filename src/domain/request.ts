@@ -6,6 +6,14 @@ export type HeaderPair = {
   value: string;
 };
 
+export type FormField = {
+  id: string;
+  name: string;
+  value: string;
+  type: 'text' | 'file';
+  fileName?: string;
+};
+
 export type AuthConfig = {
   type: 'none' | 'bearer' | 'basic';
   token: string;
@@ -22,7 +30,9 @@ export type ApiRequest = {
   auth: AuthConfig;
   cookies: HeaderPair[];
   body: string;
-  bodyMode?: 'raw' | 'graphql';
+  bodyMode?: 'raw' | 'graphql' | 'form-data' | 'urlencoded' | 'binary';
+  formFields?: FormField[];
+  bodyFileName?: string;
   graphql?: GraphqlBody;
   sourceCurl: string;
   updatedAt: number;

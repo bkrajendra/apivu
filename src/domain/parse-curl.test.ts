@@ -43,6 +43,47 @@ describe('parseCurl', () => {
     expect(result.request?.body).toBe('a=1&b=2');
   });
 
+  it('parses multipart fields and file placeholders from cURL', () => {
+    const result = parseCurl("curl https://api.example.com/upload -F 'title=hello world' -F 'photo=@/tmp/picture.png;type=image/png'");
+    expect(result.request).toMatchObject({
+      method: 'POST',
+      bodyMode: 'form-data',
+      formFields: [
+        { name: 'title', value: 'hello world', type: 'text' },
+        { name: 'photo', type: 'file', fileName: 'picture.png' },
+      ],
+    });
+    expect(result.warnings).toContain('Select the file for multipart field "photo" in apiVU before sending.');
+  });
+
+  it('imports URL-encoded cURL bodies as editable fields', () => {
+    const result = parseCurl("curl https://api.example.com/login -H 'Content-Type: application/x-www-form-urlencoded' --data-raw 'name=Ada+Lovelace&active=1'");
+    expect(result.request).toMatchObject({
+      bodyMode: 'urlencoded',
+      formFields: [
+        { name: 'name', value: 'Ada Lovelace' },
+        { name: 'active', value: '1' },
+      ],
+    });
+  });
+
+  it('encodes --data-urlencode content into URL-encoded fields', () => {
+    const result = parseCurl("curl https://api.example.com/search --data-urlencode 'q=hello world'");
+    expect(result.request).toMatchObject({
+      method: 'POST',
+      bodyMode: 'urlencoded',
+      formFields: [{ name: 'q', value: 'hello world' }],
+    });
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('keeps non-form cURL data intact when cURL adds its default form content type', () => {
+    const result = parseCurl(`curl https://api.example.com/items -d '{"name":"Ada"}'`);
+    expect(result.request?.body).toBe('{"name":"Ada"}');
+    expect(result.request?.bodyMode).toBeUndefined();
+    expect(result.request?.headers).toContainEqual({ name: 'Content-Type', value: 'application/x-www-form-urlencoded' });
+  });
+
   it('reports missing option values instead of throwing', () => {
     const result = parseCurl('curl -H');
     expect(result.request).toBeNull();
@@ -70,6 +111,8 @@ describe('parseCurl', () => {
     expect(result.request?.method).toBe('GET');
     expect(result.request?.url).toBe('https://api.example.com/search?q=hello%20world');
     expect(result.request?.body).toBe('');
+    expect(result.request?.bodyMode).toBe('raw');
+    expect(result.request?.formFields).toBeUndefined();
   });
 
   it('surfaces unsupported options and rejects missing URLs', () => {

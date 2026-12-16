@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode 
 import {
   AlertTriangle,
   Check,
+  Code2,
+  Copy,
   Download,
   Eye,
   EyeOff,
@@ -30,10 +32,11 @@ import 'modern-json-react/styles.css';
 import { parseCurl } from '../../src/domain/parse-curl';
 import { createEnvironment, createVariable, lookupVariable, resolveRequest, type Environment, type EnvVariable } from '../../src/domain/environment';
 import { applyGraphql, createGraphqlBody } from '../../src/domain/graphql';
+import { displayRequestBody, generateRequestCode, type CodeLanguage } from '../../src/domain/request-code';
 import { toResponseView, toStoredResponse, type ResponseView } from '../../src/domain/response';
 import { VarInput } from './VarInput';
 import { isPostmanEnvironment, parsePostman, parsePostmanEnvironment } from '../../src/domain/parse-postman';
-import { type ApiRequest, type HeaderPair, type SavedCollection } from '../../src/domain/request';
+import { type ApiRequest, type FormField, type HeaderPair, type SavedCollection } from '../../src/domain/request';
 import { createCollectionId, exportCollections, loadCollections, mergeImportedCollection, saveCollections } from '../../src/storage/collections';
 import { loadEnvironments, mergeImportedEnvironment, saveEnvironments } from '../../src/storage/environments';
 import { addHistoryEntry, loadHistory, saveHistory, type HistoryEntry } from '../../src/storage/history';
@@ -281,6 +284,10 @@ function App() {
   const [bodyEditorMode, setBodyEditorMode] = useState<'code' | 'tree' | 'split'>('code');
   const [responseEditorMode, setResponseEditorMode] = useState<'code' | 'tree' | 'split'>('code');
   const [bodyView, setBodyView] = useState<'json' | 'raw' | null>(null);
+  const [bodyFiles, setBodyFiles] = useState<Record<string, File>>({});
+  const [bodyFile, setBodyFile] = useState<File | null>(null);
+  const [showCode, setShowCode] = useState(false);
+  const [codeLanguage, setCodeLanguage] = useState<CodeLanguage>('curl');
   const [responseMode, setResponseMode] = useState<'Pretty' | 'Raw'>('Pretty');
   const [notice, setNotice] = useState('');
   const [exampleView, setExampleView] = useState('');
@@ -381,6 +388,8 @@ function App() {
     setParseWarnings(result.warnings);
     if (!result.request) return;
     setRequest(result.request);
+    setBodyFiles({});
+    setBodyFile(null);
     setBodyView(null);
     setResponseData(null);
     setSendError('');
@@ -439,6 +448,59 @@ function App() {
     if (!request) return;
     updateRequest({ [field]: [...request[field], { name: '', value: '' }] });
   };
+
+  const updateFormField = (index: number, changes: Partial<FormField>) => {
+    if (!request) return;
+    const fields = [...(request.formFields ?? [])];
+    const field = fields[index];
+    if (!field) return;
+    fields[index] = { ...field, ...changes };
+    updateRequest({ formFields: fields });
+  };
+
+  const addFormField = () => {
+    if (!request) return;
+    updateRequest({
+      formFields: [...(request.formFields ?? []), { id: crypto.randomUUID(), name: '', value: '', type: 'text' }],
+    });
+  };
+
+  const removeFormField = (index: number) => {
+    if (!request) return;
+    const removed = request.formFields?.[index];
+    if (removed) setBodyFiles((files) => {
+      const { [removed.id]: _removed, ...remaining } = files;
+      return remaining;
+    });
+    updateRequest({ formFields: (request.formFields ?? []).filter((_, position) => position !== index) });
+  };
+
+  const copyText = async (value: string, success: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setNotice(success);
+    } catch {
+      setNotice('Clipboard access is unavailable. Check your browser permissions.');
+    }
+  };
+
+  const copyRequestBody = async () => {
+    if (!request) return;
+    try {
+      await copyText(displayRequestBody(request), 'Request body copied.');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Could not copy this request body.');
+    }
+  };
+
+  const codeResult = useMemo(() => {
+    if (!request) return { code: '', error: '' };
+    try {
+      return { code: generateRequestCode(request, codeLanguage), error: '' };
+    } catch (error) {
+      return { code: '', error: error instanceof Error ? error.message : 'Could not generate code.' };
+    }
+  }, [request, codeLanguage]);
 
   const removePair = (field: 'headers' | 'cookies', index: number) => {
     if (!request) return;
@@ -529,7 +591,8 @@ function App() {
     });
 
     if (requestToSend.cookies.length) warnings.push('Pasted cookies are shown and saved, but Chrome Fetch cannot replay a manual Cookie header.');
-    if (['GET', 'HEAD'].includes(requestToSend.method.toUpperCase()) && requestToSend.body) warnings.push(`${requestToSend.method.toUpperCase()} requests cannot send a body; it was omitted.`);
+    const hasRequestBody = Boolean(requestToSend.body || requestToSend.formFields?.length || (requestToSend.bodyMode === 'binary' && bodyFile));
+    if (['GET', 'HEAD'].includes(requestToSend.method.toUpperCase()) && hasRequestBody) warnings.push(`${requestToSend.method.toUpperCase()} requests cannot send a body; it was omitted.`);
     try {
       if (requestToSend.auth.type === 'bearer' && requestToSend.auth.token) headers.set('Authorization', `Bearer ${requestToSend.auth.token}`);
       if (requestToSend.auth.type === 'basic' && (requestToSend.auth.username || requestToSend.auth.password)) {
@@ -542,6 +605,43 @@ function App() {
       return;
     }
 
+    let requestBody: BodyInit | undefined;
+    if (requestToSend.bodyMode === 'form-data') {
+      const formData = new FormData();
+      for (const field of requestToSend.formFields ?? []) {
+        if (field.type === 'file') {
+          const file = bodyFiles[field.id];
+          if (!file) {
+            setSendError(`Select the file for multipart field "${field.name}" before sending.`);
+            setSendWarnings(warnings);
+            setSending(false);
+            return;
+          }
+          formData.append(field.name, file, file.name);
+        } else {
+          formData.append(field.name, field.value);
+        }
+      }
+      headers.delete('Content-Type');
+      requestBody = formData;
+    } else if (requestToSend.bodyMode === 'binary') {
+      if (!bodyFile) {
+        setSendError('Choose a file for the binary request body before sending.');
+        setSendWarnings(warnings);
+        setSending(false);
+        return;
+      }
+      requestBody = bodyFile;
+      if (!headers.has('Content-Type') && bodyFile.type) headers.set('Content-Type', bodyFile.type);
+    } else if (requestToSend.bodyMode === 'urlencoded' && requestToSend.formFields) {
+      const form = new URLSearchParams();
+      requestToSend.formFields.forEach(({ name, value }) => form.append(name, value));
+      requestBody = form;
+      if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/x-www-form-urlencoded');
+    } else if (requestToSend.body) {
+      requestBody = requestToSend.body;
+    }
+
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 30_000);
     const startedAt = performance.now();
@@ -550,7 +650,7 @@ function App() {
       const response = await fetch(target, {
         method: requestToSend.method,
         headers,
-        body: ['GET', 'HEAD'].includes(requestToSend.method.toUpperCase()) || !requestToSend.body ? undefined : requestToSend.body,
+        body: ['GET', 'HEAD'].includes(requestToSend.method.toUpperCase()) ? undefined : requestBody,
         credentials: includeBrowserCookies ? 'include' : 'omit',
         signal: controller.signal,
       });
@@ -704,6 +804,8 @@ function App() {
 
   const openRequest = (savedRequest: ApiRequest, parentName?: string) => {
     setRequest(savedRequest);
+    setBodyFiles({});
+    setBodyFile(null);
     setBodyView(null);
     if (parentName) setCollectionName(parentName);
     setRawCurl(savedRequest.sourceCurl);
@@ -773,6 +875,7 @@ function App() {
         {!showParser && request && (
           <div className="heading-actions">
             <button className="button button-secondary" type="button" onClick={startNew}><Plus size={15} /> Create New</button>
+            <button className="button button-secondary" type="button" onClick={() => setShowCode(true)} title="Generate request code"><Code2 size={15} /> Generate code</button>
             <button className="button button-primary" type="button" onClick={() => void handleSave()} title="Save request locally"><Save size={15} /> Save</button>
           </div>
         )}
@@ -912,8 +1015,45 @@ function App() {
             {activeTab === 'Body' && (
               <>
                 <div className="body-heading">
-                  <SegmentedControl label="Body type" value={request.bodyMode ?? 'raw'} options={[{ value: 'raw', label: 'Raw' }, { value: 'graphql', label: 'GraphQL' }]} onChange={(bodyMode) => updateRequest({ bodyMode, ...(bodyMode === 'graphql' && !request.graphql ? { graphql: createGraphqlBody() } : {}), ...(bodyMode === 'graphql' && request.method === 'GET' ? { method: 'POST' } : {}) })} />
-                  {request.bodyMode !== 'graphql' && <SegmentedControl label="Body format" value={effectiveBodyView} options={[{ value: 'json', label: 'JSON' }, { value: 'raw', label: 'Raw' }]} onChange={setBodyView} />}
+                  <select
+                    className="input select body-type-select"
+                    aria-label="Body type"
+                    value={request.bodyMode ?? 'raw'}
+                    onChange={(event) => {
+                      const bodyMode = event.target.value as NonNullable<ApiRequest['bodyMode']>;
+                      const fieldsFromBody = () => Array.from(new URLSearchParams(request.body), ([name, value]) => ({
+                        id: crypto.randomUUID(),
+                        name,
+                        value,
+                        type: 'text' as const,
+                      }));
+                      const body = bodyMode === 'raw' && (request.bodyMode === 'urlencoded' || request.bodyMode === 'form-data')
+                        ? displayRequestBody(request)
+                        : request.body;
+                      const formFields = bodyMode === 'urlencoded' && request.formFields
+                        ? request.formFields.map((field) => ({ ...field, type: 'text' as const, fileName: undefined }))
+                        : request.formFields ?? fieldsFromBody();
+                      if (bodyMode !== 'form-data') setBodyFiles({});
+                      if (bodyMode !== 'binary') setBodyFile(null);
+                      updateRequest({
+                        bodyMode,
+                        body,
+                        ...(['form-data', 'urlencoded'].includes(bodyMode) ? { formFields } : {}),
+                        ...(bodyMode === 'graphql' && !request.graphql ? { graphql: createGraphqlBody() } : {}),
+                        ...(bodyMode === 'graphql' && request.method === 'GET' ? { method: 'POST' } : {}),
+                      });
+                    }}
+                  >
+                    <option value="raw">Raw</option>
+                    <option value="graphql">GraphQL</option>
+                    <option value="form-data">Form-data</option>
+                    <option value="urlencoded">x-www-form-urlencoded</option>
+                    <option value="binary">Binary</option>
+                  </select>
+                  {request.bodyMode === 'raw' || !request.bodyMode
+                    ? <SegmentedControl label="Body format" value={effectiveBodyView} options={[{ value: 'json', label: 'JSON' }, { value: 'raw', label: 'Raw' }]} onChange={setBodyView} />
+                    : null}
+                  <button className="button button-secondary body-copy-button" type="button" onClick={() => void copyRequestBody()}><Copy size={14} /> Copy body</button>
                 </div>
                 {request.bodyMode === 'graphql' ? (
                   <div className="graphql-fields">
@@ -924,6 +1064,58 @@ function App() {
                       <textarea id="graphql-variables" className="input code-text body-input graphql-variables" value={request.graphql?.variables ?? ''} onChange={(event) => updateRequest({ graphql: { ...createGraphqlBody(), ...request.graphql, variables: event.target.value } })} placeholder={'{\n  "id": "1"\n}'} spellCheck={false} autoCapitalize="off" autoCorrect="off" />
                     </label>
                     <p className="caption">Sent as a JSON body with <code>query</code> and <code>variables</code> (switching to GraphQL changes GET to POST). Use <code>{'{{variables}}'}</code> from your environment in either field.</p>
+                  </div>
+                ) : request.bodyMode === 'form-data' || request.bodyMode === 'urlencoded' ? (
+                  <div className="form-fields">
+                    {(request.formFields ?? []).map((field, index) => (
+                      <div className={`form-field-row ${request.bodyMode === 'urlencoded' ? 'is-urlencoded' : ''}`} key={field.id}>
+                        <input className="input" value={field.name} aria-label={`Form field ${index + 1} name`} placeholder="Key" onChange={(event) => updateFormField(index, { name: event.target.value })} />
+                        {request.bodyMode === 'form-data' && (
+                          <select
+                            className="input select form-field-type"
+                            aria-label={`Form field ${index + 1} type`}
+                            value={field.type}
+                            onChange={(event) => {
+                              setBodyFiles((files) => {
+                                const { [field.id]: _removed, ...remaining } = files;
+                                return remaining;
+                              });
+                              updateFormField(index, { type: event.target.value as FormField['type'], value: '', fileName: undefined });
+                            }}
+                          >
+                            <option value="text">Text</option><option value="file">File</option>
+                          </select>
+                        )}
+                        {field.type === 'file'
+                          ? <input
+                              className="input file-input"
+                              type="file"
+                              id={`apivu-file-${index + 1}`}
+                              aria-label={`Form field ${index + 1} file`}
+                              onChange={(event) => {
+                                const file = event.target.files?.[0];
+                                if (!file) return;
+                                setBodyFiles((files) => ({ ...files, [field.id]: file }));
+                                updateFormField(index, { fileName: file.name });
+                              }}
+                            />
+                          : <input className="input" value={field.value} aria-label={`Form field ${index + 1} value`} placeholder="Value" onChange={(event) => updateFormField(index, { value: event.target.value })} />}
+                        <button className="icon-button" type="button" title="Remove form field" aria-label={`Remove form field ${index + 1}`} onClick={() => removeFormField(index)}><X size={15} /></button>
+                      </div>
+                    ))}
+                    {(request.formFields ?? []).length === 0 && <p className="empty-note">No form fields added.</p>}
+                    <button className="text-button" type="button" onClick={addFormField}><Plus size={14} /> Add field</button>
+                    {request.bodyMode === 'form-data' && <p className="caption">Multipart file contents stay in memory and must be selected again when reopening a saved request. The browser adds the multipart boundary automatically.</p>}
+                  </div>
+                ) : request.bodyMode === 'binary' ? (
+                  <div className="binary-field">
+                    <label className="field-label" htmlFor="apivu-binary-file">Request file</label>
+                    <input className="input file-input" id="apivu-binary-file" type="file" onChange={(event) => {
+                      const file = event.target.files?.[0] ?? null;
+                      setBodyFile(file);
+                      updateRequest({ bodyFileName: file?.name });
+                    }} />
+                    <p className="caption">Binary file contents stay in memory and must be selected again when reopening a saved request{request.bodyFileName ? ` (${request.bodyFileName} was previously selected)` : ''}.</p>
                   </div>
                 ) : effectiveBodyView === 'json'
                   ? <JsonEditor className="json-field" value={bodySeed} theme={editorThemes[theme]} height={isTabView ? 420 : 300} mode={bodyEditorMode} onModeChange={setBodyEditorMode} indentation={2} onChange={(_value, rawText) => { setBodyView('json'); updateRequest({ body: rawText }); }} />
@@ -1191,6 +1383,24 @@ function App() {
         </span>
       </footer>
 
+      {showCode && request && (
+        <div className="dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowCode(false); }}>
+          <section className="code-dialog" role="dialog" aria-modal="true" aria-labelledby="code-dialog-title">
+            <header className="code-dialog-header">
+              <div><h2 id="code-dialog-title">Generate request code</h2><p className="caption">Generated locally from the current request.</p></div>
+              <button className="icon-button" type="button" aria-label="Close code dialog" onClick={() => setShowCode(false)}><X size={16} /></button>
+            </header>
+            <div className="code-dialog-toolbar">
+              <SegmentedControl label="Code language" value={codeLanguage} options={[{ value: 'curl', label: 'Shell (cURL)' }, { value: 'javascript', label: 'JavaScript' }]} onChange={setCodeLanguage} />
+              <button className="button button-primary" type="button" disabled={!codeResult.code || Boolean(codeResult.error)} onClick={() => void copyText(codeResult.code, 'Request code copied.')}><Copy size={14} /> Copy code</button>
+            </div>
+            {codeResult.error
+              ? <p className="inline-error" role="alert"><AlertTriangle size={14} />{codeResult.error}</p>
+              : <textarea className="input code-text code-output" aria-label="Generated request code" value={codeResult.code} readOnly spellCheck={false} />}
+            <p className="caption">Generated code includes configured headers and credentials. File uploads use placeholders; select the same files in the generated snippet before running it.</p>
+          </section>
+        </div>
+      )}
       {notice && <div className="toast" role="status"><Check size={15} />{notice}<button type="button" aria-label="Dismiss notice" onClick={() => setNotice('')}><X size={14} /></button></div>}
     </div>
   );

@@ -56,6 +56,13 @@ export function resolveRequest(request: ApiRequest, environment: Environment | u
     url: apply(decodeEncodedPlaceholders(request.url)),
     headers: request.headers.map((header) => ({ name: apply(header.name), value: apply(header.value) })),
     body: apply(request.body),
+    ...(request.formFields ? {
+      formFields: request.formFields.map((field) => ({
+        ...field,
+        name: apply(field.name),
+        value: apply(field.value),
+      })),
+    } : {}),
     ...(request.graphql ? { graphql: { query: apply(request.graphql.query), variables: apply(request.graphql.variables) } } : {}),
     auth: {
       ...request.auth,

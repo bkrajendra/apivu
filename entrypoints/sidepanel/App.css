@@ -155,8 +155,20 @@ a { color: var(--apivu-blue); }
 .pair-row { margin-bottom: var(--apivu-space-2); }
 .panel-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--apivu-space-3); margin-top: 4px; }
 .form-stack { display: grid; gap: var(--apivu-space-3); max-width: 460px; }
-.body-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--apivu-space-3); margin-bottom: var(--apivu-space-2); }
+.body-heading { display: flex; align-items: center; flex-wrap: wrap; gap: var(--apivu-space-2); margin-bottom: var(--apivu-space-3); }
+.body-type-select { width: auto; min-width: 180px; }
+.body-copy-button { margin-left: auto; }
+.form-fields, .binary-field { display: grid; gap: var(--apivu-space-2); }
+.form-field-row { display: grid; grid-template-columns: minmax(90px, 0.75fr) 100px minmax(120px, 1.25fr) var(--apivu-control-height-sm); align-items: center; gap: var(--apivu-space-2); }
+.form-field-row.is-urlencoded { grid-template-columns: minmax(90px, 1fr) minmax(120px, 1.4fr) var(--apivu-control-height-sm); }
+.form-field-type { padding-right: 28px; }
+.file-input { padding: 5px 8px; }
 .body-input { min-height: 200px; resize: vertical; }
+.dialog-backdrop { position: fixed; z-index: 8; inset: 0; display: grid; place-items: center; padding: 24px; background: rgb(10 16 24 / 52%); }
+.code-dialog { display: grid; gap: var(--apivu-space-3); width: min(760px, 100%); max-height: min(720px, 90dvh); overflow: auto; padding: var(--apivu-space-4); border: 1px solid var(--apivu-border); border-radius: var(--apivu-radius-lg); background: var(--apivu-surface-raised); box-shadow: var(--apivu-shadow-md); }
+.code-dialog-header, .code-dialog-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--apivu-space-3); }
+.code-dialog-header > div { display: grid; gap: 3px; }
+.code-output { min-height: 300px; resize: vertical; white-space: pre; }
 
 /* ---------- Request card ---------- */
 .request-head { display: flex; align-items: center; justify-content: space-between; gap: var(--apivu-space-3); min-height: 52px; padding: 10px var(--apivu-space-4); border-bottom: 1px solid var(--apivu-border); }

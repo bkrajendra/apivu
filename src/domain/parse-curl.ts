@@ -1,4 +1,4 @@
-import { createRequest, type ApiRequest, type HeaderPair } from './request';
+import { createRequest, type ApiRequest, type FormField, type HeaderPair } from './request';
 
 export type CurlParseResult = {
   request: ApiRequest | null;
@@ -133,6 +133,20 @@ function parseCookiePairs(value: string): HeaderPair[] {
     });
 }
 
+function isUrlencodedForm(value: string): boolean {
+  const pairs = value.split('&');
+  return value.includes('=') && pairs.every((pair) => pair.includes('='));
+}
+
+function parseUrlencodedFields(value: string): FormField[] {
+  return Array.from(new URLSearchParams(value), ([name, fieldValue]) => ({
+    id: crypto.randomUUID(),
+    name,
+    value: fieldValue,
+    type: 'text',
+  }));
+}
+
 function decodeBasic(value: string): { username: string; password: string } | null {
   try {
     const decoded = new TextDecoder().decode(Uint8Array.from(atob(value), (char) => char.charCodeAt(0)));
@@ -173,6 +187,8 @@ export function parseCurl(source: string): CurlParseResult {
   const request = createRequest();
   request.sourceCurl = source;
   const bodies: string[] = [];
+  const formFields: FormField[] = [];
+  let hasData = false;
   let explicitMethod = '';
   let getData = false;
   let url = '';
@@ -220,10 +236,35 @@ export function parseCurl(source: string): CurlParseResult {
       index = result.next;
     } else if (['-d', '--data', '--data-raw', '--data-binary'].includes(option)) {
       const result = optionValue(tokens, index, option);
+      hasData = true;
       if (result.value.startsWith('@') && ['-d', '--data', '--data-binary'].includes(option)) {
         warnings.push('File-backed request bodies are not read; replace the file reference with its contents.');
+        if (option === '--data-binary') {
+          request.bodyMode = 'binary';
+          request.bodyFileName = result.value.slice(1).split(/[\\/]/).at(-1);
+        }
       } else {
         bodies.push(result.value);
+      }
+      index = result.next;
+    } else if (['-F', '--form', '--form-string'].includes(option)) {
+      const result = optionValue(tokens, index, option);
+      const separator = result.value.indexOf('=');
+      if (separator < 1) {
+        warnings.push(`Skipped malformed form field: ${result.value}`);
+      } else {
+        const name = result.value.slice(0, separator);
+        const value = result.value.slice(separator + 1);
+        const fileValue = option !== '--form-string' && value.startsWith('@');
+        const field: FormField = {
+          id: crypto.randomUUID(),
+          name,
+          value: '',
+          type: fileValue ? 'file' : 'text',
+          ...(fileValue ? { fileName: value.slice(1).split(';')[0]!.split(/[\\/]/).at(-1) } : { value }),
+        };
+        formFields.push(field);
+        if (fileValue) warnings.push(`Select the file for multipart field "${name}" in apiVU before sending.`);
       }
       index = result.next;
     } else if (option === '--url') {
@@ -240,7 +281,15 @@ export function parseCurl(source: string): CurlParseResult {
       index += 1;
     } else if (token === '--data-urlencode') {
       const result = optionValue(tokens, index, token);
-      warnings.push('`--data-urlencode` needs manual review; its value was not copied into the body.');
+      hasData = true;
+      const separator = result.value.indexOf('=');
+      if (result.value.startsWith('@') || (separator < 0 && result.value.includes('@'))) {
+        warnings.push('File-backed `--data-urlencode` values are not read; replace the file reference with its contents.');
+      } else {
+        bodies.push(separator < 0
+          ? encodeURIComponent(result.value)
+          : `${result.value.slice(0, separator)}=${encodeURIComponent(result.value.slice(separator + 1))}`);
+      }
       index = result.next;
     } else if (token.startsWith('-')) {
       warnings.push(`Unsupported cURL option: ${token}`);
@@ -289,12 +338,29 @@ export function parseCurl(source: string): CurlParseResult {
     }
   }
 
-  request.body = bodies.join('&');
-  request.method = explicitMethod || (getData ? 'GET' : bodies.length ? 'POST' : 'GET');
+  if (formFields.length) {
+    request.bodyMode = 'form-data';
+    request.formFields = formFields;
+    request.body = '';
+  } else {
+    request.body = bodies.join('&');
+  }
+  request.method = explicitMethod || (getData ? 'GET' : hasData || formFields.length ? 'POST' : 'GET');
+  if (!request.bodyMode) {
+    const contentType = request.headers.find((header) => header.name.toLowerCase() === 'content-type')?.value.toLowerCase() ?? '';
+    const shouldParseForm = request.body && isUrlencodedForm(request.body);
+    if (request.body && !contentType) request.headers.push({ name: 'Content-Type', value: 'application/x-www-form-urlencoded' });
+    if (shouldParseForm && (!contentType || contentType.includes('application/x-www-form-urlencoded'))) {
+      request.bodyMode = 'urlencoded';
+      request.formFields = parseUrlencodedFields(request.body);
+    }
+  }
   if (getData && request.body && request.url) {
     const separator = request.url.includes('?') ? '&' : '?';
     request.url += `${separator}${request.body}`;
     request.body = '';
+    request.bodyMode = 'raw';
+    request.formFields = undefined;
   }
 
   return { request: errors.length ? null : request, errors, warnings };

@@ -62,12 +62,28 @@ function convertRequest(name: string, item: Obj, inherited: Inherited, skipped: 
     const language = isObj(body?.options) && isObj(body.options.raw) ? str(body.options.raw.language) : '';
     if (language === 'json' && !hasHeader(request.headers, 'content-type')) request.headers.push({ name: 'Content-Type', value: 'application/json' });
   } else if (mode === 'urlencoded') {
-    request.body = list(body?.urlencoded)
+    request.bodyMode = 'urlencoded';
+    request.formFields = list(body?.urlencoded)
       .filter((item) => item.disabled !== true && str(item.key))
-      .map((item) => `${encodeURIComponent(str(item.key))}=${encodeURIComponent(str(item.value))}`)
-      .join('&');
+      .map((item) => ({ id: crypto.randomUUID(), name: str(item.key), value: str(item.value), type: 'text' }));
     if (!hasHeader(request.headers, 'content-type')) request.headers.push({ name: 'Content-Type', value: 'application/x-www-form-urlencoded' });
-  } else if (mode === 'formdata') skipped.push(`${name}: form-data body`);
+  } else if (mode === 'formdata') {
+    request.bodyMode = 'form-data';
+    request.formFields = list(body?.formdata)
+      .filter((item) => item.disabled !== true && str(item.key))
+      .map((item) => {
+        const isFile = str(item.type) === 'file' || typeof item.src === 'string';
+        const source = str(item.src);
+        return {
+          id: crypto.randomUUID(),
+          name: str(item.key),
+          value: isFile ? '' : str(item.value),
+          type: isFile ? 'file' as const : 'text' as const,
+          ...(isFile && source ? { fileName: source.split(/[\\/]/).at(-1) } : {}),
+        };
+      });
+    if (request.formFields.some((field) => field.type === 'file')) skipped.push(`${name}: select imported file fields again before sending`);
+  }
   else if (mode === 'graphql') {
     const graphql = isObj(body?.graphql) ? body.graphql : {};
     const variables = graphql.variables;

@@ -25,7 +25,7 @@ Instead of manually recreating requests in Postman or Insomnia, simply paste a c
 - Authentication tokens
 - Request body
 
-You can then modify and replay requests, inspect responses, debug APIs, and experiment with real production traffic patterns in seconds.
+You can then modify and replay requests, inspect responses, generate shell or JavaScript code, debug APIs, and experiment with real production traffic patterns in seconds.
 
 ## How to use
 
@@ -33,7 +33,7 @@ You can then modify and replay requests, inspect responses, debug APIs, and expe
 2. **Copy a request as cURL** in your browser: open DevTools → **Network**, right-click a request → **Copy** → **Copy as cURL**.
 3. **Open apiVU** by clicking its toolbar icon. It opens in the side panel next to your page.
 4. **Paste the cURL** into the **Paste cURL** box. The method, URL, query parameters, headers, auth, cookies and body are filled in for you.
-5. **Edit the request** using the tabs. Change the URL, add or remove headers, switch auth, or edit the body.
+5. **Edit the request** using the tabs. Change the URL, add or remove headers, switch auth, or choose Raw, GraphQL, Form-data, x-www-form-urlencoded, or Binary in the Body tab. Copy the body or generate shell (cURL) and JavaScript snippets from the current request.
 6. **Send it.** The first time you call a host, Chrome asks you to grant access to it. Approve it, then click **Send**.
 7. **Read the response** in the response panel, with **Pretty** and **Raw** views plus the response headers.
 8. **Save it** to a named collection to reuse later. Open **Saved requests** to find it, and use **Export collection** to download a versioned JSON file. Secrets are redacted in exports by default.
@@ -61,7 +61,8 @@ Load the generated `.output/chrome-mv3` directory as an unpacked extension from 
 - Paste and parse common cURL commands, then review and edit method, URL, query parameters, headers, auth, cookies, and body.
 - Send HTTP and HTTPS requests after granting access to that target host.
 - Save named collections locally and export them as versioned JSON.
-- Import Postman Collection v2.0/v2.1 JSON files from the Collections view. Folders are flattened into request names; form-data bodies and non-bearer/basic auth are skipped and reported. Parsed locally, nothing is uploaded.
+- Import Postman Collection v2.0/v2.1 JSON files from the Collections view. Folders are flattened into request names; file fields require re-selection and non-bearer/basic auth are reported. Parsed locally, nothing is uploaded.
+- Form-data and binary file selections stay in memory and must be selected again when reopening a saved request. Multipart boundaries are supplied automatically by the browser.
 - GraphQL: choose **GraphQL** in the Body tab to write a query and JSON variables; they are sent as a JSON body (Content-Type added if missing), and `{{variables}}` work in both. Postman GraphQL bodies import as GraphQL requests.
 - Environments: define variables (base URLs, tokens) and use them as `{{name}}` in URLs, headers, bodies and auth. Pick the active environment above the URL bar. Variables resolve only when sending, so saved requests and history keep the placeholders. Import Postman environment/globals files, or let a collection import bring its collection variables as an environment. Values are stored unencrypted on this device.
 - Saved responses: **Save** stores the latest response with the request (bodies capped at 200 KB) and reopening the request shows it again. Postman sample responses are imported as examples you can switch between. Responses are stored unencrypted on this device; exports without secrets drop secret-named response headers, but bodies are always included.
