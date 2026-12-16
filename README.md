@@ -35,8 +35,8 @@ You can then modify and replay requests, inspect responses, generate shell or Ja
 4. **Paste the cURL** into the **Paste cURL** box. The method, URL, query parameters, headers, auth, cookies and body are filled in for you.
 5. **Edit the request** using the tabs. Change the URL, add or remove headers, switch auth, or choose Raw, GraphQL, Form-data, x-www-form-urlencoded, or Binary in the Body tab. Copy the body or generate shell (cURL) and JavaScript snippets from the current request.
 6. **Send it.** The first time you call a host, Chrome asks you to grant access to it. Approve it, then click **Send**.
-7. **Read the response** in the response panel, with **Pretty** and **Raw** views plus the response headers.
-8. **Save it** to a named collection to reuse later. Open **Saved requests** to find it, and use **Export collection** to download a versioned JSON file. Secrets are redacted in exports by default.
+7. **Read the response** in the collapsible response panel, with **Pretty** and **Raw** views plus the response headers.
+8. **Save it** to a named collection to reuse later. Search collections and requests by name, URL, method, headers or body. Import or export versioned apiVU JSON collections to share requests with your team; secrets are redacted in exports by default.
 
 ## Development
 
@@ -60,7 +60,9 @@ Load the generated `.output/chrome-mv3` directory as an unpacked extension from 
 
 - Paste and parse common cURL commands, then review and edit method, URL, query parameters, headers, auth, cookies, and body.
 - Send HTTP and HTTPS requests after granting access to that target host.
-- Save named collections locally and export them as versioned JSON.
+- Request and response panels in the request builder are collapsible.
+- Save named collections locally, search by collection/request details, and collapse collections (closed by default).
+- Import and export apiVU's versioned collection JSON to share requests across devices or with teammates.
 - Import Postman Collection v2.0/v2.1 JSON files from the Collections view. Folders are flattened into request names; file fields require re-selection and non-bearer/basic auth are reported. Parsed locally, nothing is uploaded.
 - Form-data and binary file selections stay in memory and must be selected again when reopening a saved request. Multipart boundaries are supplied automatically by the browser.
 - GraphQL: choose **GraphQL** in the Body tab to write a query and JSON variables; they are sent as a JSON body (Content-Type added if missing), and `{{variables}}` work in both. Postman GraphQL bodies import as GraphQL requests.

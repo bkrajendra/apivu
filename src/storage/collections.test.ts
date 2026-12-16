@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createRequest, type SavedCollection } from '../domain/request';
-import { exportCollections, mergeImportedCollection } from './collections';
+import { exportCollections, mergeImportedCollection, parseApiVuCollections } from './collections';
 
 const make = (name: string, count: number): SavedCollection => ({
   id: crypto.randomUUID(),
@@ -56,5 +56,18 @@ describe('exportCollections with stored responses', () => {
     expect(redacted.body).toBe('{}');
     const full = JSON.parse(exportCollections(collections, true)).collections[0].requests[0].lastResponse;
     expect(full.headers).toHaveLength(2);
+  });
+
+  describe('parseApiVuCollections', () => {
+    it('round-trips an exported collection', () => {
+      const collections = [make('Demo', 2)];
+      expect(parseApiVuCollections(JSON.parse(exportCollections(collections, true)))).toEqual(collections);
+    });
+
+    it('rejects unsupported or malformed collection files', () => {
+      expect(() => parseApiVuCollections({})).toThrow('Not an apiVU collection export.');
+      expect(() => parseApiVuCollections({ format: 'apivu-collection', version: 1, collections: [{ name: 'Broken', requests: [{}] }] }))
+        .toThrow('This apiVU collection export has an invalid structure.');
+    });
   });
 });

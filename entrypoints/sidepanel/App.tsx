@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode 
 import {
   AlertTriangle,
   Check,
+  ChevronDown,
+  ChevronRight,
   Code2,
   Copy,
   Download,
@@ -20,6 +22,7 @@ import {
   Pencil,
   Plus,
   Save,
+  Search,
   Send,
   Settings,
   Sun,
@@ -30,6 +33,7 @@ import {
 import { JsonEditor, type ThemeConfig } from 'modern-json-react';
 import 'modern-json-react/styles.css';
 import { parseCurl } from '../../src/domain/parse-curl';
+import { parseMultipartBody } from '../../src/domain/parse-multipart';
 import { createEnvironment, createVariable, lookupVariable, resolveRequest, type Environment, type EnvVariable } from '../../src/domain/environment';
 import { applyGraphql, createGraphqlBody } from '../../src/domain/graphql';
 import { displayRequestBody, generateRequestCode, type CodeLanguage } from '../../src/domain/request-code';
@@ -37,7 +41,7 @@ import { toResponseView, toStoredResponse, type ResponseView } from '../../src/d
 import { VarInput } from './VarInput';
 import { isPostmanEnvironment, parsePostman, parsePostmanEnvironment } from '../../src/domain/parse-postman';
 import { type ApiRequest, type FormField, type HeaderPair, type SavedCollection } from '../../src/domain/request';
-import { createCollectionId, exportCollections, loadCollections, mergeImportedCollection, saveCollections } from '../../src/storage/collections';
+import { createCollectionId, exportCollections, loadCollections, mergeImportedCollection, parseApiVuCollections, saveCollections } from '../../src/storage/collections';
 import { loadEnvironments, mergeImportedEnvironment, saveEnvironments } from '../../src/storage/environments';
 import { addHistoryEntry, loadHistory, saveHistory, type HistoryEntry } from '../../src/storage/history';
 import './App.css';
@@ -270,6 +274,8 @@ function App() {
   const [parseErrors, setParseErrors] = useState<string[]>([]);
   const [parseWarnings, setParseWarnings] = useState<string[]>([]);
   const [collections, setCollections] = useState<SavedCollection[]>([]);
+  const [collectionSearch, setCollectionSearch] = useState('');
+  const [expandedCollectionIds, setExpandedCollectionIds] = useState<Set<string>>(() => new Set());
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [keepHistory, setKeepHistory] = useState(true);
   const [collectionName, setCollectionName] = useState('My collection');
@@ -280,6 +286,8 @@ function App() {
   const [sendError, setSendError] = useState('');
   const [sendWarnings, setSendWarnings] = useState<string[]>([]);
   const [responseData, setResponseData] = useState<ResponseData | null>(null);
+  const [requestCollapsed, setRequestCollapsed] = useState(false);
+  const [responseCollapsed, setResponseCollapsed] = useState(false);
   const [responseTab, setResponseTab] = useState<'Body' | 'Headers'>('Body');
   const [bodyEditorMode, setBodyEditorMode] = useState<'code' | 'tree' | 'split'>('code');
   const [responseEditorMode, setResponseEditorMode] = useState<'code' | 'tree' | 'split'>('code');
@@ -388,6 +396,8 @@ function App() {
     setParseWarnings(result.warnings);
     if (!result.request) return;
     setRequest(result.request);
+    setRequestCollapsed(false);
+    setResponseCollapsed(false);
     setBodyFiles({});
     setBodyFile(null);
     setBodyView(null);
@@ -664,6 +674,7 @@ function App() {
         body: body.text,
         truncated: body.truncated,
       });
+      setResponseCollapsed(false);
       setResponseTab('Body');
       setSendWarnings(warnings);
       recordHistory(usesVariables ? request : requestToSend, response.status, elapsed);
@@ -747,6 +758,25 @@ function App() {
       return;
     }
 
+    if (typeof json === 'object' && json !== null && 'format' in json && json.format === 'apivu-collection') {
+      try {
+        const imported = parseApiVuCollections(json);
+        const next = imported.reduce(mergeImportedCollection, collections);
+        const requestCount = imported.reduce((total, collection) => total + collection.requests.length, 0);
+        if (requestCount === 0) {
+          setNotice('No requests found in this apiVU export.');
+          return;
+        }
+        await saveCollections(next);
+        setCollections(next);
+        setView('collections');
+        setNotice(`Imported ${requestCount} request${requestCount === 1 ? '' : 's'} from ${imported.length} apiVU collection${imported.length === 1 ? '' : 's'}.`);
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : 'Could not import this apiVU collection.');
+      }
+      return;
+    }
+
     if (isPostmanEnvironment(json)) {
       const environment = parsePostmanEnvironment(json);
       if (environment.variables.length === 0) {
@@ -798,12 +828,14 @@ function App() {
   const importControls = (
     <>
       <input ref={importInput} type="file" accept=".json,application/json" hidden onChange={(event) => void handleImportFile(event)} />
-      <button className="button button-secondary" type="button" onClick={() => importInput.current?.click()}><Upload size={15} /> Import Postman</button>
+      <button className="button button-secondary" type="button" onClick={() => importInput.current?.click()}><Upload size={15} /> Import JSON</button>
     </>
   );
 
   const openRequest = (savedRequest: ApiRequest, parentName?: string) => {
     setRequest(savedRequest);
+    setRequestCollapsed(false);
+    setResponseCollapsed(false);
     setBodyFiles({});
     setBodyFile(null);
     setBodyView(null);
@@ -853,6 +885,32 @@ function App() {
   }, [shownResponse?.body]);
 
   const savedCount = collections.reduce((total, collection) => total + collection.requests.length, 0);
+  const filteredCollections = useMemo(() => {
+    const query = collectionSearch.trim().toLowerCase();
+    return collections.map((collection) => {
+      if (!query || collection.name.toLowerCase().includes(query)) return { ...collection, visibleRequests: collection.requests };
+      const visibleRequests = collection.requests.filter((savedRequest) => [
+        savedRequest.name,
+        savedRequest.method,
+        savedRequest.url,
+        savedRequest.body,
+        savedRequest.graphql?.query ?? '',
+        savedRequest.graphql?.variables ?? '',
+        ...savedRequest.headers.flatMap(({ name, value }) => [name, value]),
+        ...savedRequest.cookies.flatMap(({ name, value }) => [name, value]),
+        ...(savedRequest.formFields ?? []).flatMap(({ name, value, fileName }) => [name, value, fileName ?? '']),
+      ].join('\n').toLowerCase().includes(query));
+      return { ...collection, visibleRequests };
+    }).filter((collection) => collection.visibleRequests.length > 0);
+  }, [collections, collectionSearch]);
+  const toggleCollection = (id: string) => {
+    setExpandedCollectionIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
   const revealButton = (label: string) => (
     <button className="text-button" type="button" onClick={() => setShowSecrets((visible) => !visible)}>
       {showSecrets ? <EyeOff size={14} /> : <Eye size={14} />}{showSecrets ? `Hide ${label}` : `Reveal ${label}`}
@@ -911,7 +969,9 @@ function App() {
         <>
           <section className="card request-card" aria-label="Request">
           <div className="request-head">
-            <span className="section-title">Request</span>
+            <button className="panel-toggle" type="button" aria-expanded={!requestCollapsed} onClick={() => setRequestCollapsed((collapsed) => !collapsed)}>
+              {requestCollapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}<span className="section-title">Request</span>
+            </button>
             <label className="env-bar"><Layers size={14} aria-hidden="true" /><span>Environment</span>
             <select className="input select env-select" value={activeEnvId ?? ''} onChange={(event) => persistEnvironments(environments, event.target.value || null)} aria-label="Active environment">
               <option value="">No environment</option>
@@ -919,6 +979,7 @@ function App() {
             </select>
           </label>
           </div>
+          {!requestCollapsed && <>
           <div className="request-main">
           <div className="url-row">
             <div className="url-field">
@@ -1027,12 +1088,35 @@ function App() {
                         value,
                         type: 'text' as const,
                       }));
+                      let nextFormFields = request.formFields;
+                      if (bodyMode === 'form-data' && request.bodyMode === 'raw' && request.body) {
+                        const contentType = request.headers.find(({ name }) => name.toLowerCase() === 'content-type')?.value ?? '';
+                        const isMultipart = /multipart\/form-data/i.test(contentType)
+                          || /content-disposition\s*:/i.test(request.body);
+                        if (isMultipart) {
+                          const parsed = parseMultipartBody(request.body, contentType);
+                          if (!parsed) {
+                            setNotice('Could not parse multipart body. Check its boundary and Content-Disposition headers.');
+                            return;
+                          }
+                          nextFormFields = parsed.map(({ field }) => field);
+                          const recoveredFiles = Object.fromEntries(parsed
+                            .filter(({ field }) => field.type === 'file')
+                            .map(({ field, content, contentType: fileType }) => [
+                              field.id,
+                              new File([content], field.fileName ?? field.name, { type: fileType || 'application/octet-stream' }),
+                            ]));
+                          setBodyFiles(recoveredFiles);
+                        }
+                      }
                       const body = bodyMode === 'raw' && (request.bodyMode === 'urlencoded' || request.bodyMode === 'form-data')
                         ? displayRequestBody(request)
-                        : request.body;
-                      const formFields = bodyMode === 'urlencoded' && request.formFields
-                        ? request.formFields.map((field) => ({ ...field, type: 'text' as const, fileName: undefined }))
-                        : request.formFields ?? fieldsFromBody();
+                        : bodyMode === 'form-data' && nextFormFields !== request.formFields
+                          ? ''
+                          : request.body;
+                      const formFields = bodyMode === 'urlencoded'
+                        ? (request.formFields ?? fieldsFromBody()).map((field) => ({ ...field, type: 'text' as const, fileName: undefined }))
+                        : nextFormFields ?? [];
                       if (bodyMode !== 'form-data') setBodyFiles({});
                       if (bodyMode !== 'binary') setBodyFile(null);
                       updateRequest({
@@ -1087,18 +1171,21 @@ function App() {
                           </select>
                         )}
                         {field.type === 'file'
-                          ? <input
-                              className="input file-input"
-                              type="file"
-                              id={`apivu-file-${index + 1}`}
-                              aria-label={`Form field ${index + 1} file`}
-                              onChange={(event) => {
-                                const file = event.target.files?.[0];
-                                if (!file) return;
-                                setBodyFiles((files) => ({ ...files, [field.id]: file }));
-                                updateFormField(index, { fileName: file.name });
-                              }}
-                            />
+                          ? <div className="form-file-control">
+                              <input
+                                className="input file-input"
+                                type="file"
+                                id={`apivu-file-${index + 1}`}
+                                aria-label={`Form field ${index + 1} file`}
+                                onChange={(event) => {
+                                  const file = event.target.files?.[0];
+                                  if (!file) return;
+                                  setBodyFiles((files) => ({ ...files, [field.id]: file }));
+                                  updateFormField(index, { fileName: file.name });
+                                }}
+                              />
+                              <span className="caption">{bodyFiles[field.id] ? `Selected: ${bodyFiles[field.id]!.name}` : field.fileName ? `Select ${field.fileName} again` : 'No file selected'}</span>
+                            </div>
                           : <input className="input" value={field.value} aria-label={`Form field ${index + 1} value`} placeholder="Value" onChange={(event) => updateFormField(index, { value: event.target.value })} />}
                         <button className="icon-button" type="button" title="Remove form field" aria-label={`Remove form field ${index + 1}`} onClick={() => removeFormField(index)}><X size={15} /></button>
                       </div>
@@ -1123,12 +1210,15 @@ function App() {
               </>
             )}
           </div>
+          </>}
           </section>
 
           {(shownResponse || hasStoredResponses) && (
             <section className="card response-card" aria-label="Response">
               <div className="response-meta">
-                <span className="section-title">Response</span>
+                <button className="panel-toggle" type="button" aria-expanded={!responseCollapsed} onClick={() => setResponseCollapsed((collapsed) => !collapsed)}>
+                  {responseCollapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}<span className="section-title">Response</span>
+                </button>
                 {shownResponse && <>
                 <span className={`status-pill ${shownResponse.status < 300 ? 'is-success' : shownResponse.status < 400 ? 'is-info' : 'is-error'}`}>
                   {shownResponse.status < 400 ? <Check size={13} /> : <AlertTriangle size={13} />}{shownResponse.status} {shownResponse.statusText}
@@ -1145,6 +1235,7 @@ function App() {
             </label>
             )}
               </div>
+              {!responseCollapsed && <>
               {shownResponse && <>
               <div className="response-toolbar">
                 <nav className="tab-list tab-list-compact" role="tablist" aria-label="Response">
@@ -1162,6 +1253,7 @@ function App() {
                   {shownResponse.headers.map((header) => <div className="response-header" key={header.name}><span>{header.name}</span><code>{header.value}</code></div>)}
                 </div>
               )}
+              </>}
               </>}
             </section>
           )}
@@ -1186,11 +1278,19 @@ function App() {
         <EmptyState icon={<Folder size={20} />} title="No saved requests yet">Build a request, give it a name and collection, then press Save, or import a Postman collection. It stays on this device.</EmptyState>
       ) : (
         <>
-          {collections.map((collection) => (
+          <label className="collection-search">
+            <span className="sr-only">Search collections and requests</span>
+            <Search size={16} aria-hidden="true" />
+            <input className="input" type="search" value={collectionSearch} onChange={(event) => setCollectionSearch(event.target.value)} placeholder="Search collections by name, request name, URL..." />
+          </label>
+          {filteredCollections.map((collection) => (
             <section className="card list-card" key={collection.id} aria-label={collection.name}>
-              <header className="list-card-header"><FolderOpen size={16} /><h2>{collection.name}</h2><span className="count-badge">{collection.requests.length}</span></header>
-              <ul className="list">
-                {collection.requests.map((savedRequest) => (
+              <button className="list-card-header" type="button" aria-expanded={expandedCollectionIds.has(collection.id)} aria-controls={`collection-${collection.id}`} onClick={() => toggleCollection(collection.id)}>
+                {expandedCollectionIds.has(collection.id) ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                <FolderOpen size={16} /><span className="list-card-name">{collection.name}</span><span className="count-badge">{collection.requests.length}</span>
+              </button>
+              {expandedCollectionIds.has(collection.id) && <ul className="list" id={`collection-${collection.id}`}>
+                {collection.visibleRequests.map((savedRequest) => (
                   <li className="list-row" key={savedRequest.id}>
                     <button className="list-main" type="button" onClick={() => openRequest(savedRequest, collection.name)}>
                       <span className={methodClass(savedRequest.method)}>{savedRequest.method}</span>
@@ -1199,9 +1299,10 @@ function App() {
                     <button className="icon-button icon-danger" type="button" title={`Delete ${savedRequest.name}`} aria-label={`Delete ${savedRequest.name}`} onClick={() => void handleDelete(savedRequest.id)}><Trash2 size={15} /></button>
                   </li>
                 ))}
-              </ul>
+              </ul>}
             </section>
           ))}
+          {filteredCollections.length === 0 && <p className="empty-note">No collections or requests match “{collectionSearch}”.</p>}
           <label className="check-row"><input type="checkbox" checked={includeSecrets} onChange={(event) => setIncludeSecrets(event.target.checked)} /><span>Include secrets in export. Request bodies are always included and may contain secrets.</span></label>
         </>
       )}
@@ -1378,7 +1479,7 @@ function App() {
       <footer className="status-bar">
         <span className="status-left"><span className="status-dot" aria-hidden="true" />apiVU {version}<span className="status-extra"> · Local only, nothing is uploaded</span></span>
         <span className="status-right">
-          <span className="credit">Compiled with conviction <Rocket className="credit-icon" size={13} aria-label="rocket" /> by <a href="https://rajendrakhope.com" target="_blank" rel="noreferrer">Rajendra</a></span>
+          <span className="credit">Compiled with conviction <Rocket className="credit-icon" size={13} aria-label="rocket" /> by <a href="https://apivu.rajendrakhope.com/" target="_blank" rel="noreferrer">Rajendra</a></span>
           <a className="status-link" href="https://github.com/bkrajendra/apivu" target="_blank" rel="noreferrer" title="apiVU on GitHub"><Github size={13} aria-hidden="true" /><span>GitHub</span></a>
         </span>
       </footer>

@@ -159,6 +159,7 @@ a { color: var(--apivu-blue); }
 .body-type-select { width: auto; min-width: 180px; }
 .body-copy-button { margin-left: auto; }
 .form-fields, .binary-field { display: grid; gap: var(--apivu-space-2); }
+.form-file-control { display: grid; gap: 3px; min-width: 0; }
 .form-field-row { display: grid; grid-template-columns: minmax(90px, 0.75fr) 100px minmax(120px, 1.25fr) var(--apivu-control-height-sm); align-items: center; gap: var(--apivu-space-2); }
 .form-field-row.is-urlencoded { grid-template-columns: minmax(90px, 1fr) minmax(120px, 1.4fr) var(--apivu-control-height-sm); }
 .form-field-type { padding-right: 28px; }
@@ -172,6 +173,9 @@ a { color: var(--apivu-blue); }
 
 /* ---------- Request card ---------- */
 .request-head { display: flex; align-items: center; justify-content: space-between; gap: var(--apivu-space-3); min-height: 52px; padding: 10px var(--apivu-space-4); border-bottom: 1px solid var(--apivu-border); }
+.panel-toggle { display: inline-flex; align-items: center; gap: 7px; padding: 4px; border: 0; border-radius: var(--apivu-radius-sm); color: var(--apivu-text); background: transparent; text-align: left; cursor: pointer; }
+.panel-toggle:hover { background: var(--apivu-surface-hover); }
+.panel-toggle svg { flex: 0 0 auto; color: var(--apivu-text-secondary); }
 .request-main { padding: var(--apivu-space-4); }
 .request-card .tab-list { margin-top: 0; padding: 0 var(--apivu-space-3); }
 .request-card .tab-panel { padding: var(--apivu-space-4); }
@@ -195,8 +199,9 @@ a { color: var(--apivu-blue); }
 /* ---------- Lists (collections, history) ---------- */
 .list-card { overflow: hidden; }
 .list-card + .list-card { margin-top: var(--apivu-space-4); }
-.list-card-header { display: flex; align-items: center; gap: 8px; padding: var(--apivu-space-3) var(--apivu-space-4); border-bottom: 1px solid var(--apivu-border); color: var(--apivu-text-secondary); }
-.list-card-header h2 { flex: 1; min-width: 0; color: var(--apivu-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list-card-header { display: flex; align-items: center; gap: 8px; width: 100%; padding: var(--apivu-space-3) var(--apivu-space-4); border: 0; border-bottom: 1px solid var(--apivu-border); color: var(--apivu-text-secondary); background: transparent; text-align: left; cursor: pointer; }
+.list-card-header:hover { background: var(--apivu-surface-hover); }
+.list-card-name { flex: 1; min-width: 0; overflow: hidden; color: var(--apivu-text); text-overflow: ellipsis; white-space: nowrap; }
 .list { margin: 0; padding: 4px; list-style: none; }
 .list-row { display: flex; align-items: center; gap: 4px; padding-right: 8px; border-radius: var(--apivu-radius-md); transition: background-color var(--apivu-transition-fast); }
 .list-row:hover { background: var(--apivu-surface-hover); }
@@ -321,7 +326,7 @@ a { color: var(--apivu-blue); }
 .request-heading { align-items: flex-start; }
 .request-title { display: grid; justify-items: start; gap: 2px; min-width: 0; flex: 1 1 auto; }
 .inline-edit { display: inline-flex; align-items: center; gap: 8px; width: max-content; max-width: 100%; margin: 0 0 0 -8px; padding: 2px 8px; border: 1px solid transparent; border-radius: var(--apivu-radius-md); color: inherit; background: transparent; font: inherit; letter-spacing: inherit; text-align: left; cursor: text; transition: background-color var(--apivu-transition-fast), border-color var(--apivu-transition-fast); }
-.inline-edit-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inline-edit-text { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .inline-edit-pencil { flex: 0 0 auto; color: var(--apivu-text-muted); transition: color var(--apivu-transition-fast); }
 button.inline-edit:hover { background: var(--apivu-surface-hover); }
 button.inline-edit:hover .inline-edit-pencil { color: var(--apivu-blue); }
@@ -331,3 +336,6 @@ button.inline-edit:hover .inline-edit-pencil { color: var(--apivu-blue); }
 h1 .inline-edit { font-size: inherit; font-weight: inherit; line-height: inherit; }
 .inline-edit-sub { color: var(--apivu-text-secondary); font-size: 13px; line-height: 20px; }
 .inline-edit-sub svg:first-child { flex: 0 0 auto; }
+.collection-search { position: relative; display: flex; align-items: center; margin-bottom: var(--apivu-space-4); }
+.collection-search > svg { position: absolute; left: 12px; color: var(--apivu-text-muted); pointer-events: none; }
+.collection-search .input { padding-left: 38px; }

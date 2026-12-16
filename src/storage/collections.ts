@@ -57,6 +57,62 @@ export function exportCollections(collections: SavedCollection[], includeSecrets
   return JSON.stringify({ format: 'apivu-collection', version: 1, collections: exported }, null, 2);
 }
 
+function isPair(value: unknown): value is { name: string; value: string } {
+  if (typeof value !== 'object' || value === null) return false;
+  const pair = value as Record<string, unknown>;
+  return typeof pair.name === 'string' && typeof pair.value === 'string';
+}
+
+function isApiRequest(value: unknown): value is ApiRequest {
+  if (typeof value !== 'object' || value === null) return false;
+  const request = value as Record<string, unknown>;
+  const auth = request.auth;
+  const authRecord = typeof auth === 'object' && auth !== null ? auth as Record<string, unknown> : null;
+  return typeof request.id === 'string'
+    && typeof request.name === 'string'
+    && typeof request.method === 'string'
+    && typeof request.url === 'string'
+    && typeof request.body === 'string'
+    && typeof request.sourceCurl === 'string'
+    && typeof request.updatedAt === 'number'
+    && Array.isArray(request.headers) && request.headers.every(isPair)
+    && Array.isArray(request.cookies) && request.cookies.every(isPair)
+    && authRecord !== null
+    && ['none', 'bearer', 'basic'].includes(authRecord.type as string)
+    && typeof authRecord.token === 'string'
+    && typeof authRecord.username === 'string'
+    && typeof authRecord.password === 'string'
+    && (request.formFields === undefined || (Array.isArray(request.formFields) && request.formFields.every((field) => {
+      if (typeof field !== 'object' || field === null) return false;
+      const item = field as Record<string, unknown>;
+      return typeof item.id === 'string'
+        && typeof item.name === 'string'
+        && typeof item.value === 'string'
+        && ['text', 'file'].includes(item.type as string)
+        && (item.fileName === undefined || typeof item.fileName === 'string');
+    })));
+}
+
+export function parseApiVuCollections(value: unknown): SavedCollection[] {
+  if (typeof value !== 'object' || value === null) throw new Error('Not an apiVU collection export.');
+  const input = value as Record<string, unknown>;
+  if (input.format !== 'apivu-collection' || input.version !== 1 || !Array.isArray(input.collections)) {
+    throw new Error('Not an apiVU collection export.');
+  }
+  const collections = input.collections;
+  if (!collections.every((collection) => {
+    if (typeof collection !== 'object' || collection === null) return false;
+    const item = collection as Record<string, unknown>;
+    return typeof item.id === 'string'
+      && typeof item.name === 'string'
+      && Array.isArray(item.requests)
+      && item.requests.every(isApiRequest);
+  })) {
+    throw new Error('This apiVU collection export has an invalid structure.');
+  }
+  return collections as SavedCollection[];
+}
+
 export function mergeImportedCollection(existing: SavedCollection[], imported: SavedCollection): SavedCollection[] {
   if (imported.requests.length === 0) return existing;
   const requests = imported.requests.map((request) => ({ ...request, id: crypto.randomUUID() }));
