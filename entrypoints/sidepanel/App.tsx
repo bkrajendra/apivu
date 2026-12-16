@@ -148,7 +148,7 @@ async function toggleViewMode() {
   }
 }
 
-const MAX_JSON_EDITOR_BYTES = 200_000;
+const MAX_JSON_EDITOR_BYTES = 1_000_000;
 
 function prettyJson(text: string) {
   try {
@@ -865,13 +865,19 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [request?.id, effectiveBodyView],
   );
+  const graphqlVariablesSeed = useMemo(
+    () => prettyJson(request?.graphql?.variables ?? ''),
+    // Keep the editor's seed stable while typing, and refresh it when another request is loaded.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [request?.id],
+  );
   const selectedExample = request?.examples?.find((example) => example.id === exampleView);
   const shownResponse = useMemo<ResponseView | null>(() => (selectedExample ? toResponseView(selectedExample) : responseData), [selectedExample, responseData]);
   const hasStoredResponses = Boolean(request?.lastResponse) || (request?.examples?.length ?? 0) > 0;
   const lookupVar = (name: string) => lookupVariable(activeEnvironment, name);
 
   const responseIsJson = useMemo(
-    () => Boolean(shownResponse && !shownResponse.truncated && shownResponse.body.length <= MAX_JSON_EDITOR_BYTES && isJsonDocument(shownResponse.body)),
+    () => Boolean(shownResponse && !shownResponse.truncated && new TextEncoder().encode(shownResponse.body).byteLength <= MAX_JSON_EDITOR_BYTES && isJsonDocument(shownResponse.body)),
     [shownResponse],
   );
 
@@ -883,6 +889,11 @@ function App() {
       return shownResponse.body;
     }
   }, [shownResponse?.body]);
+
+  const copyResponseBody = async () => {
+    if (!shownResponse) return;
+    await copyText(responseMode === 'Pretty' && responseIsJson ? prettyBody : shownResponse.body, 'Response body copied.');
+  };
 
   const savedCount = collections.reduce((total, collection) => total + collection.requests.length, 0);
   const filteredCollections = useMemo(() => {
@@ -903,6 +914,7 @@ function App() {
       return { ...collection, visibleRequests };
     }).filter((collection) => collection.visibleRequests.length > 0);
   }, [collections, collectionSearch]);
+  const searchIsActive = Boolean(collectionSearch.trim());
   const toggleCollection = (id: string) => {
     setExpandedCollectionIds((current) => {
       const next = new Set(current);
@@ -1137,16 +1149,16 @@ function App() {
                   {request.bodyMode === 'raw' || !request.bodyMode
                     ? <SegmentedControl label="Body format" value={effectiveBodyView} options={[{ value: 'json', label: 'JSON' }, { value: 'raw', label: 'Raw' }]} onChange={setBodyView} />
                     : null}
-                  <button className="button button-secondary body-copy-button" type="button" onClick={() => void copyRequestBody()}><Copy size={14} /> Copy body</button>
+                  <button className="icon-button body-copy-button" type="button" title="Copy request body" aria-label="Copy request body" onClick={() => void copyRequestBody()}><Copy size={16} /></button>
                 </div>
                 {request.bodyMode === 'graphql' ? (
                   <div className="graphql-fields">
                     <label className="field-label" htmlFor="graphql-query">Query
                       <textarea id="graphql-query" className="input code-text body-input graphql-query" value={request.graphql?.query ?? ''} onChange={(event) => updateRequest({ graphql: { ...createGraphqlBody(), ...request.graphql, query: event.target.value } })} placeholder={'query GetUser($id: ID!) {\n  user(id: $id) {\n    name\n  }\n}'} spellCheck={false} autoCapitalize="off" autoCorrect="off" />
                     </label>
-                    <label className="field-label" htmlFor="graphql-variables">Variables (JSON)
-                      <textarea id="graphql-variables" className="input code-text body-input graphql-variables" value={request.graphql?.variables ?? ''} onChange={(event) => updateRequest({ graphql: { ...createGraphqlBody(), ...request.graphql, variables: event.target.value } })} placeholder={'{\n  "id": "1"\n}'} spellCheck={false} autoCapitalize="off" autoCorrect="off" />
-                    </label>
+                    <div className="field-label"><span>Variables (JSON)</span>
+                      <JsonEditor className="json-field graphql-variable-editor" aria-label="GraphQL variables JSON" value={graphqlVariablesSeed} theme={editorThemes[theme]} height={isTabView ? 220 : 160} mode="code" indentation={2} onChange={(_value, rawText) => updateRequest({ graphql: { ...createGraphqlBody(), ...request.graphql, variables: rawText } })} />
+                    </div>
                     <p className="caption">Sent as a JSON body with <code>query</code> and <code>variables</code> (switching to GraphQL changes GET to POST). Use <code>{'{{variables}}'}</code> from your environment in either field.</p>
                   </div>
                 ) : request.bodyMode === 'form-data' || request.bodyMode === 'urlencoded' ? (
@@ -1242,7 +1254,10 @@ function App() {
                   <button type="button" role="tab" className="tab" aria-selected={responseTab === 'Body'} onClick={() => setResponseTab('Body')}>Body</button>
                   <button type="button" role="tab" className="tab" aria-selected={responseTab === 'Headers'} onClick={() => setResponseTab('Headers')}>Headers<span className="count-badge">{shownResponse.headers.length}</span></button>
                 </nav>
-                {responseTab === 'Body' && <SegmentedControl label="Response format" value={responseMode} options={[{ value: 'Pretty', label: 'Pretty' }, { value: 'Raw', label: 'Raw' }]} onChange={setResponseMode} />}
+                {responseTab === 'Body' && <>
+                  <SegmentedControl label="Response format" value={responseMode} options={[{ value: 'Pretty', label: 'Pretty' }, { value: 'Raw', label: 'Raw' }]} onChange={setResponseMode} />
+                  <button className="icon-button" type="button" title="Copy response body" aria-label="Copy response body" onClick={() => void copyResponseBody()}><Copy size={16} /></button>
+                </>}
               </div>
               {responseTab === 'Body' && (responseMode === 'Pretty' && responseIsJson
                 ? <JsonEditor className="json-field" value={prettyBody} theme={editorThemes[theme]} height={isTabView ? 460 : 340} mode={responseEditorMode} onModeChange={setResponseEditorMode} indentation={2} readOnly />
@@ -1283,13 +1298,15 @@ function App() {
             <Search size={16} aria-hidden="true" />
             <input className="input" type="search" value={collectionSearch} onChange={(event) => setCollectionSearch(event.target.value)} placeholder="Search collections by name, request name, URL..." />
           </label>
-          {filteredCollections.map((collection) => (
+          {filteredCollections.map((collection) => {
+            const isExpanded = expandedCollectionIds.has(collection.id) || searchIsActive;
+            return (
             <section className="card list-card" key={collection.id} aria-label={collection.name}>
-              <button className="list-card-header" type="button" aria-expanded={expandedCollectionIds.has(collection.id)} aria-controls={`collection-${collection.id}`} onClick={() => toggleCollection(collection.id)}>
-                {expandedCollectionIds.has(collection.id) ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+              <button className="list-card-header" type="button" aria-expanded={isExpanded} aria-controls={`collection-${collection.id}`} onClick={() => toggleCollection(collection.id)}>
+                {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                 <FolderOpen size={16} /><span className="list-card-name">{collection.name}</span><span className="count-badge">{collection.requests.length}</span>
               </button>
-              {expandedCollectionIds.has(collection.id) && <ul className="list" id={`collection-${collection.id}`}>
+              {isExpanded && <ul className="list" id={`collection-${collection.id}`}>
                 {collection.visibleRequests.map((savedRequest) => (
                   <li className="list-row" key={savedRequest.id}>
                     <button className="list-main" type="button" onClick={() => openRequest(savedRequest, collection.name)}>
@@ -1301,7 +1318,8 @@ function App() {
                 ))}
               </ul>}
             </section>
-          ))}
+            );
+          })}
           {filteredCollections.length === 0 && <p className="empty-note">No collections or requests match “{collectionSearch}”.</p>}
           <label className="check-row"><input type="checkbox" checked={includeSecrets} onChange={(event) => setIncludeSecrets(event.target.checked)} /><span>Include secrets in export. Request bodies are always included and may contain secrets.</span></label>
         </>

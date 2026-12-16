@@ -2,8 +2,6 @@
 
 <img src="public/icons/128.png" alt="apiVU logo" width="96" height="96">
 
-# apiVU
-
 **cURL in. Requests out.**
 
 apiVU is a developer-focused API testing tool that converts raw cURL commands copied from browser DevTools into an interactive API workspace.

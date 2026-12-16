@@ -324,9 +324,10 @@ a { color: var(--apivu-blue); }
 
 /* ---------- Inline-editable request name / collection ---------- */
 .request-heading { align-items: flex-start; }
-.request-title { display: grid; justify-items: start; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.request-title { display: grid; justify-items: start; gap: 2px; width: 100%; min-width: 0; flex: 1 1 auto; }
+.request-title > h1 { width: 100%; min-width: 0; }
 .inline-edit { display: inline-flex; align-items: center; gap: 8px; width: max-content; max-width: 100%; margin: 0 0 0 -8px; padding: 2px 8px; border: 1px solid transparent; border-radius: var(--apivu-radius-md); color: inherit; background: transparent; font: inherit; letter-spacing: inherit; text-align: left; cursor: text; transition: background-color var(--apivu-transition-fast), border-color var(--apivu-transition-fast); }
-.inline-edit-text { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.inline-edit-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inline-edit-pencil { flex: 0 0 auto; color: var(--apivu-text-muted); transition: color var(--apivu-transition-fast); }
 button.inline-edit:hover { background: var(--apivu-surface-hover); }
 button.inline-edit:hover .inline-edit-pencil { color: var(--apivu-blue); }
