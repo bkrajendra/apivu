@@ -34,11 +34,12 @@ import { JsonEditor, type ThemeConfig } from 'modern-json-react';
 import 'modern-json-react/styles.css';
 import { parseCurl } from '../../src/domain/parse-curl';
 import { parseMultipartBody } from '../../src/domain/parse-multipart';
-import { createEnvironment, createVariable, lookupVariable, resolveRequest, type Environment, type EnvVariable } from '../../src/domain/environment';
+import { blankPathVariables, createEnvironment, createVariable, lookupVariable, resolveRequest, type Environment, type EnvVariable } from '../../src/domain/environment';
 import { applyGraphql, createGraphqlBody } from '../../src/domain/graphql';
 import { displayRequestBody, generateRequestCode, type CodeLanguage } from '../../src/domain/request-code';
 import { toResponseView, toStoredResponse, type ResponseView } from '../../src/domain/response';
 import { VarInput } from './VarInput';
+import { isOpenApi, parseImportText, parseOpenApi } from '../../src/domain/parse-openapi';
 import { isPostmanEnvironment, parsePostman, parsePostmanEnvironment } from '../../src/domain/parse-postman';
 import { type ApiRequest, type FormField, type HeaderPair, type SavedCollection } from '../../src/domain/request';
 import { createCollectionId, exportCollections, loadCollections, mergeImportedCollection, parseApiVuCollections, saveCollections } from '../../src/storage/collections';
@@ -542,6 +543,12 @@ function App() {
     }
     const resolvedRequest = graphqlResult.request;
 
+    const blank = blankPathVariables(request.url, activeEnvironment);
+    if (blank.length) {
+      setSendError(`Set a value for ${blank.join(', ')} in the "${activeEnvironment?.name}" environment before sending.`);
+      return;
+    }
+
     let target: URL;
     try {
       target = new URL(resolvedRequest.url);
@@ -752,9 +759,9 @@ function App() {
     if (!file) return;
     let json: unknown;
     try {
-      json = JSON.parse(await file.text());
+      json = parseImportText(await file.text());
     } catch {
-      setNotice('Could not read this file as JSON.');
+      setNotice('Could not read this file as JSON or YAML.');
       return;
     }
 
@@ -793,16 +800,18 @@ function App() {
       return;
     }
 
+    const fromSpec = isOpenApi(json);
     let parsed: ReturnType<typeof parsePostman>;
     try {
-      parsed = parsePostman(json);
+      parsed = fromSpec ? parseOpenApi(json) : parsePostman(json);
     } catch (error) {
-      setNotice(error instanceof Error ? `${error.message} Environment files are also supported.` : 'Could not import this file.');
+      const message = error instanceof Error ? error.message : 'Could not import this file.';
+      setNotice(fromSpec ? message : `${message} Postman environments, OpenAPI specs and apiVU exports are also supported.`);
       return;
     }
     const { collection, skipped, variables } = parsed;
     if (collection.requests.length === 0) {
-      setNotice('No requests found in this collection.');
+      setNotice(`No requests found in this ${fromSpec ? 'API spec' : 'collection'}.`);
       return;
     }
     const next = mergeImportedCollection(collections, collection);
@@ -816,19 +825,24 @@ function App() {
     let envNote = '';
     if (variables.length > 0) {
       const environment = createEnvironment(`${collection.name} variables`, variables);
-      const merged = mergeImportedEnvironment(environments, environment);
+      const merged = mergeImportedEnvironment(environments, environment, { keepExisting: fromSpec });
       const target = merged.find((item) => item.name.toLowerCase() === environment.name.toLowerCase());
       persistEnvironments(merged, activeEnvId ?? target?.id ?? null);
-      envNote = ` ${variables.length} collection variable${variables.length === 1 ? '' : 's'} saved as environment "${environment.name}".`;
+      envNote = ` ${variables.length} ${fromSpec ? '' : 'collection '}variable${variables.length === 1 ? '' : 's'} saved as environment "${environment.name}".`;
+      if (fromSpec) {
+        if (activeEnvId && activeEnvId !== target?.id) envNote += ' Select it before sending.';
+        const baseUrl = target?.variables.find((variable) => variable.key === 'baseUrl')?.value ?? '';
+        if (!/^https?:\/\//i.test(baseUrl)) envNote += ' The spec has no full server URL, so set baseUrl there first.';
+      }
     }
     const count = collection.requests.length;
-    setNotice(`Imported ${count} request${count === 1 ? '' : 's'} into "${collection.name}"${skipped.length ? ` (${skipped.length} skipped: ${skipped.slice(0, 3).join('; ')}${skipped.length > 3 ? '; …' : ''})` : ''}.${envNote}`);
+    setNotice(`Imported ${count} request${count === 1 ? '' : 's'} into "${collection.name}"${skipped.length ? ` (${skipped.length} ${fromSpec ? 'to check' : 'skipped'}: ${skipped.slice(0, 3).join('; ')}${skipped.length > 3 ? '; …' : ''})` : ''}.${envNote}`);
   };
 
   const importControls = (
     <>
-      <input ref={importInput} type="file" accept=".json,application/json" hidden onChange={(event) => void handleImportFile(event)} />
-      <button className="button button-secondary" type="button" onClick={() => importInput.current?.click()}><Upload size={15} /> Import JSON</button>
+      <input ref={importInput} type="file" accept=".json,.yaml,.yml,application/json" hidden onChange={(event) => void handleImportFile(event)} />
+      <button className="button button-secondary" type="button" onClick={() => importInput.current?.click()}><Upload size={15} /> Import</button>
     </>
   );
 
@@ -1290,7 +1304,7 @@ function App() {
         </div>
       </div>
       {collections.length === 0 ? (
-        <EmptyState icon={<Folder size={20} />} title="No saved requests yet">Build a request, give it a name and collection, then press Save, or import a Postman collection. It stays on this device.</EmptyState>
+        <EmptyState icon={<Folder size={20} />} title="No saved requests yet">Build a request, give it a name and collection, then press Save, or import a Postman collection or OpenAPI spec. It stays on this device.</EmptyState>
       ) : (
         <>
           <label className="collection-search">

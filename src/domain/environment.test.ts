@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createEnvironment, findVariableTokens, lookupVariable, resolveRequest, resolveText, variableMap } from './environment';
+import { blankPathVariables, createEnvironment, findVariableTokens, lookupVariable, resolveRequest, resolveText, variableMap } from './environment';
 import { createRequest } from './request';
 
 const env = createEnvironment('Dev', [
@@ -80,5 +80,20 @@ describe('resolveRequest with graphql', () => {
     const { request: out, missing } = resolveRequest(request, env);
     expect(out.graphql).toEqual({ query: '{ user(token: "abc") }', variables: '{"base":"https://dev.example.com","m":"{{missing}}"}' });
     expect(missing).toEqual(['missing']);
+  });
+});
+
+describe('blankPathVariables', () => {
+  const environment = createEnvironment('Dev', [
+    { key: 'baseUrl', value: 'https://a.com', secret: false, enabled: true },
+    { key: 'id', value: '', secret: false, enabled: true },
+  ]);
+  it('names blank variables that fill a whole path segment', () => {
+    expect(blankPathVariables('{{baseUrl}}/users/{{id}}', environment)).toEqual(['id']);
+    expect(blankPathVariables('{{baseUrl}}/users/%7B%7Bid%7D%7D/posts?x=1', environment)).toEqual(['id']);
+  });
+  it('ignores queries, partial segments, filled and undefined variables', () => {
+    expect(blankPathVariables('{{baseUrl}}/users{{id}}/{{nope}}?q=/{{id}}', environment)).toEqual([]);
+    expect(blankPathVariables('{{baseUrl}}/{{id}}', undefined)).toEqual([]);
   });
 });

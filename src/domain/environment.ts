@@ -103,3 +103,11 @@ function safeDecode(value: string): string {
 function decodeEncodedPlaceholders(url: string): string {
   return url.replace(/%7B%7B([^{}]*?)%7D%7D/gi, (_, inner: string) => `{{${safeDecode(inner)}}}`);
 }
+
+/** Defined-but-blank variables filling a whole path segment: sending `/users/{{id}}` as `/users/` would hit a different endpoint. */
+export function blankPathVariables(url: string, environment: Environment | undefined): string[] {
+  const variables = variableMap(environment);
+  const path = decodeEncodedPlaceholders(url).split(/[?#]/)[0]!;
+  const names = Array.from(path.matchAll(/\/\{\{\s*([^{}]+?)\s*\}\}(?=\/|$)/g), (match) => match[1]!);
+  return [...new Set(names)].filter((name) => variables.get(name) === '');
+}

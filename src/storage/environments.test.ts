@@ -27,4 +27,9 @@ describe('mergeImportedEnvironment', () => {
     mergeImportedEnvironment(existing, createEnvironment('Dev', [v('a', '2')]));
     expect(JSON.stringify(existing)).toBe(snapshot);
   });
+  it('can keep values the user already filled in', () => {
+    const existing = [createEnvironment('Dev', [v('token', 'mine'), v('id', '')])];
+    const result = mergeImportedEnvironment(existing, createEnvironment('Dev', [v('token', ''), v('id', '7'), v('b', '2')]), { keepExisting: true });
+    expect(result[0]!.variables).toEqual([v('token', 'mine'), v('id', '7'), v('b', '2')]);
+  });
 });
